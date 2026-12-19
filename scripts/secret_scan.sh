@@ -44,7 +44,7 @@ ${BOLD}PATTERNS DETECTED (11)${RESET}
   4.  OpenAI API Key             (sk-... 48+ chars)
   5.  Generic API key/token      (api_key, api_token, secret_key assignments)
   6.  PEM private key header     (-----BEGIN ... PRIVATE KEY-----)
-  7.  Password in config         (password = / passwd = assignments)
+  7.  Password in config         (password and passwd assignments)
   8.  Database connection URI    (postgres://, mysql://, mongodb+srv://)
   9.  Slack webhook URL          (hooks.slack.com/services/...)
   10. Stripe secret key          (sk_live_ / sk_test_ prefixes)
@@ -63,7 +63,7 @@ ${BOLD}EXAMPLES${RESET}
 ${BOLD}EXIT CODES${RESET}
   0   No credentials found
   1   One or more credential patterns matched
-  2   Invalid arguments
+  2   Invalid arguments, unreadable input, or scan error
 EOF
   exit 0
 }
@@ -96,16 +96,16 @@ fi
 # Patterns use extended regex (-E flag for grep)
 declare -a PATTERNS=(
   "AWS_ACCESS_KEY_ID|AKIA[0-9A-Z]{16}"
-  "AWS_SECRET_ACCESS_KEY|(aws_secret|AWS_SECRET)[_\s]*[=:][_\s]*['\"]?[A-Za-z0-9/+=]{40}"
+  "AWS_SECRET_ACCESS_KEY|(aws_secret|AWS_SECRET)[_[:space:]]*[=:][_[:space:]]*['\"]?[A-Za-z0-9/+=]{40}"
   "GITHUB_PAT|(ghp_|gho_|ghs_|ghr_)[A-Za-z0-9_]{36,}"
   "OPENAI_API_KEY|sk-[A-Za-z0-9]{48,}"
-  "GENERIC_API_KEY|(api_key|api_token|secret_key|SECRET_KEY|API_KEY)\s*[=:]\s*['\"]?[A-Za-z0-9_\-]{20,}"
+  "GENERIC_API_KEY|(api_key|api_token|secret_key|SECRET_KEY|API_KEY)\s*[=:]\s*['\"]?[A-Za-z0-9_-]{20,}"
   "PEM_PRIVATE_KEY|-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
   "PASSWORD_ASSIGNMENT|(password|passwd|PASSWD|PASSWORD)\s*[=:]\s*['\"]?.{8,}"
-  "DATABASE_URI|(postgres|postgresql|mysql|mongodb\+srv)://[^@\s]+:[^@\s]+@"
+  "DATABASE_URI|(postgres|postgresql|mysql|mongodb\+srv)://[^@[:space:]]+:[^@[:space:]]+@"
   "SLACK_WEBHOOK|hooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9]+"
   "STRIPE_KEY|(sk_live_|sk_test_)[A-Za-z0-9]{24,}"
-  "BEARER_TOKEN|[Bb]earer\s+[A-Za-z0-9\-._~+/]{20,}={0,2}"
+  "BEARER_TOKEN|[Bb]earer\s+[A-Za-z0-9._~+/-]{20,}={0,2}"
 )
 
 # ─── File exclusions ───────────────────────────────────────────────────────────
@@ -132,26 +132,32 @@ scan_file() {
   done
 
   # Skip binary files
-  if file "$filepath" 2>/dev/null | grep -q "binary"; then
+  if file -- "$filepath" 2>/dev/null | grep -q "binary"; then
     return
   fi
 
   [[ "$VERBOSE" == true ]] && echo -e "${CYAN}  scanning:${RESET} $filepath"
 
-  local line_num=0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line_num=$(( line_num + 1 ))
-    for pattern_entry in "${PATTERNS[@]}"; do
-      local pname="${pattern_entry%%|*}"
-      local pregex="${pattern_entry#*|}"
-      if echo "$line" | grep -qE "$pregex" 2>/dev/null; then
-        local masked_line
-        masked_line=$(echo "$line" | sed 's/\(.\{4\}\).*/\1***REDACTED***/g')
-        FINDINGS+=("${filepath}:${line_num}|${pname}|${masked_line}")
-        EXIT_CODE=1
-      fi
-    done
-  done < "$filepath"
+  # Match each rule across the file once. Keep only line numbers, never
+  # the contents of a matching line, in the report and CI logs.
+  local pattern_entry pname pregex line_num locations result
+  for pattern_entry in "${PATTERNS[@]}"; do
+    pname="${pattern_entry%%|*}"
+    pregex="${pattern_entry#*|}"
+    result=0
+    locations=$(grep -anE -- "$pregex" "$filepath" | cut -d: -f1) || result=$?
+    if (( result == 1 )); then
+      continue
+    elif (( result != 0 )); then
+      printf 'Could not scan %s for %s\n' "$filepath" "$pname" >&2
+      exit 2
+    fi
+    while IFS= read -r line_num; do
+      [[ -n "$line_num" ]] || continue
+      FINDINGS+=("${filepath}:${line_num}|${pname}|***REDACTED***")
+      EXIT_CODE=1
+    done <<< "$locations"
+  done
 }
 
 # ─── Main scan loop ────────────────────────────────────────────────────────────
@@ -165,7 +171,13 @@ if [[ "$OUTPUT_JSON" == false ]]; then
 fi
 
 # Collect files respecting exclusions
-mapfile -t FILES < <(find "$SCAN_PATH" -type f "${EXCLUDE_FIND_ARGS[@]}" 2>/dev/null | sort)
+file_list=$(mktemp)
+trap 'rm -f -- "$file_list"' EXIT
+if ! find "$SCAN_PATH" -type f "${EXCLUDE_FIND_ARGS[@]}" -print0 > "$file_list"; then
+  echo "Could not enumerate all input files" >&2
+  exit 2
+fi
+mapfile -d '' -t FILES < "$file_list"
 
 FILE_COUNT=${#FILES[@]}
 
