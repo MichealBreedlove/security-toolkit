@@ -1,0 +1,28 @@
+{
+  "Ticket": "HD-1042",
+  "Target": "DEMO\\casey",
+  "ReportedDevice": "LAPTOP-07",
+  "SnapshotUtc": "2026-11-18T09:30:00Z",
+  "Directory": [
+    {
+      "Account": "DEMO\\casey",
+      "Enabled": true,
+      "LockedOut": true
+    },
+    {
+      "Account": "TRAINING\\casey",
+      "Enabled": true,
+      "LockedOut": false
+    }
+  ],
+  "Events": [
+    {"Key": "R08", "TimeUtc": "2026-11-18T09:26:38Z", "Target": "DEMO\\casey", "Id": 4740, "Device": "DESK-12"},
+    {"Key": "R01", "TimeUtc": "2026-11-18T08:59:59Z", "Target": "DEMO\\casey", "Id": 4625, "Device": "LAPTOP-07"},
+    {"Key": "R02", "TimeUtc": "2026-11-18T09:12:00Z", "Target": "DEMO\\casey", "Id": 4625, "Device": "LAPTOP-07"},
+    {"Key": "R03", "TimeUtc": "2026-11-18T09:12:03Z", "Target": "DEMO\\casey", "Id": 4740, "Device": "LAPTOP-07"},
+    {"Key": "R04", "TimeUtc": "2026-11-18T09:20:00Z", "Target": "DEMO\\casey", "Id": 4767, "Device": null},
+    {"Key": "R05", "TimeUtc": "2026-11-18T09:21:00Z", "Target": "DEMO\\casey", "Id": 4624, "Device": "LAPTOP-07"},
+    {"Key": "R06", "TimeUtc": "2026-11-18T09:24:00Z", "Target": "TRAINING\\casey", "Id": 4624, "Device": "DESK-12"},
+    {"Key": "R07", "TimeUtc": "2026-11-18T09:26:35Z", "Target": "DEMO\\casey", "Id": 4625, "Device": "DESK-12"}
+  ]
+}

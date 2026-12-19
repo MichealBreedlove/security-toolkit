@@ -21,3 +21,18 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Show the synthetic SSH report
         run: bash scripts/log_analysis.sh --file tests/fixtures/ssh-signins.log --verbose
+
+  support-case:
+    name: Offline PowerShell support case
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test routing and verify the published handoff
+        shell: pwsh
+        run: ./tests/Test-AccountTriage.ps1
+      - name: Display the fictional ticket
+        shell: pwsh
+        run: ./scripts/Get-AccountTriage.ps1
