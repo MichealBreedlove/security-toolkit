@@ -1,0 +1,6 @@
+frame.number	frame.time_relative	dns.id	dns.qry.name	dns.flags.response	dns.flags.rcode	dns.a
+1	0.000000000	0x5101	orders.example.test	False		
+2	0.155843000	0x5102	orders.example.test	False		
+3	0.155947000	0x5102	orders.example.test	True	2	
+4	0.156020000	0x5103	orders.example.test	False		
+5	0.156088000	0x5103	orders.example.test	True	0	192.0.2.45

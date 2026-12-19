@@ -1,0 +1,7 @@
+Snapshot,ObservedUtc,Account,Source,Item,Actual,Check
+Before,2026-10-05T14:00:00Z,field01,AD group,Harvest-Reports,Absent,Report access denied
+Before,2026-10-05T14:01:00Z,planner02,M365 license,Visio-Plan-1,Present,License still assigned
+Before,2026-10-05T14:02:00Z,trainee03,AD group,Menu-Editors,Absent,No approval supplied
+After,2026-10-05T14:10:00Z,field01,AD group,Harvest-Reports,Present,User reopened a sample report
+After,2026-10-05T14:12:00Z,planner02,M365 license,Visio-Plan-1,Absent,License assignment reread by license owner
+After,2026-10-05T14:15:00Z,trainee03,AD group,Menu-Editors,Absent,Manager review still pending

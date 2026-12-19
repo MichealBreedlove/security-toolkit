@@ -2,6 +2,14 @@
 
 I use synthetic support tickets and sign-in records to practice Windows and Linux troubleshooting. I also check configuration exports for credential patterns. Run the examples from the repository root.
 
+## Decide when to close an access request
+
+[Work three help desk tickets](examples/help-desk/README.md) in PowerShell. Use fictional group and license records to check approvals, write a handoff and verify the result before closing. The exercise runs offline and makes no changes to a directory or a Microsoft 365 tenant.
+
+## Tell a DNS timeout from a server error
+
+[Follow five messages in Wireshark](examples/loopback/README.md) or [read the decoded records](examples/loopback/decoded.tsv). I used two local endpoints to reproduce silence, SERVFAIL and a valid answer. The exercise uses real messages and scripted outcomes with fictional data.
+
 ## Triage a recurring account lockout with PowerShell
 
 [Read the Active Directory simulation](examples/ad-lockout/README.md) · [See the handoff](examples/ad-lockout/handoff.md) · [Inspect the script](scripts/Get-AccountTriage.ps1)

@@ -1,0 +1,4 @@
+Id,Account,Source,Item,Required,Approval,Issue
+HD-101,field01,AD group,Harvest-Reports,Present,Approved,Returning user cannot open harvest reports
+HD-102,planner02,M365 license,Visio-Plan-1,Absent,Approved,Old license still assigned after team transfer
+HD-103,trainee03,AD group,Menu-Editors,Present,Pending,New user requests editing privileges
