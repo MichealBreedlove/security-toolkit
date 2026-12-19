@@ -1,83 +1,40 @@
 # Security Toolkit
 
-Security utilities for infrastructure defense: secret scanning, credential hygiene, log analysis, and network audit scripts.
+I use this project to practice Linux log review and check configuration exports for credential patterns. The examples below run from the repository root with Bash 5, GNU command-line tools and Python 3 on Linux.
 
-Built for use across a 4-node homelab cluster. Part of the infrastructure documented at [michealbreedlove.com](https://michealbreedlove.com).
+## Review six synthetic SSH records
 
----
-
-## Overview
-
-A collection of security-focused scripts and tools used to maintain security posture across homelab infrastructure. These tools enforce credential hygiene, detect configuration drift, and provide visibility into network and service state.
-
----
-
-## Tools
-
-### Secret Scanning
-
-CI-integrated secret detection scanning for 11 credential patterns across all repository commits.
-
-- Regex-based pattern matching (AWS keys, GitHub PATs, private keys, API tokens, etc.)
-- Runs as a GitHub Actions gate on every push
-- Zero false positives since deployment
-
-### Credential Sanitization
-
-Pre-commit sanitization scripts that strip sensitive values from infrastructure state before it enters version control.
-
-- Platform-specific: Bash (Linux) and PowerShell (Windows)
-- Handles: API keys, tokens, private keys, database URIs, file paths
-- Integrated into the daily backup pipeline
-
-### Network Audit
-
-Scripts for verifying network segmentation, firewall rules, and service exposure.
-
-- VLAN boundary verification
-- Port scan validation against expected service map
-- OPNsense rule export and diff
-
-### Log Analysis
-
-Lightweight log parsing utilities for identifying anomalies in system and service logs.
-
-- Pattern matching for auth failures, privilege escalation, unusual connections
-- Structured output for review
-
----
-
-## Security Practices Applied
-
-| Practice | Implementation |
-|---|---|
-| Least privilege | SSH key-only auth, no shared credentials |
-| Secret hygiene | 11-pattern CI scanning, pre-commit sanitization |
-| Network segmentation | VLANs isolate IoT, infrastructure, personal devices |
-| Monitoring | Service health checks, SLO-driven alerting |
-| Incident response | Automated detection, tracking, postmortems |
-| Access control | Per-node credential policies, no plaintext storage |
-
----
-
-## Usage
+[Open the exercise](https://www.michealbreedlove.com/auth-log-review.html) · [Read the six log lines](tests/fixtures/ssh-signins.log) · [Inspect the analyzer](scripts/log_analysis.sh)
 
 ```bash
-# Run secret scan against a directory
-./scan-secrets.sh /path/to/repo
-
-# Sanitize a config file
-./sanitize.sh --input config.yaml --output config.sanitized.yaml
-
-# Audit network ports against expected services
-./network-audit.sh --inventory services.yaml
+bash scripts/log_analysis.sh --file tests/fixtures/ssh-signins.log --verbose
+bash scripts/log_analysis.sh --file tests/fixtures/ssh-signins.log --format json
 ```
 
----
+| Observation | Expected result |
+| --- | --- |
+| Failed passwords | 5 from 192.0.2.18 |
+| IPv4 addresses reaching the five-failure threshold | 1 |
+| Accepted sessions | 1 key-based login from 198.51.100.23 |
+| Invalid users | 0 |
 
-## Links
+The successful login uses the same account from a different address. The failure count alone cannot establish who signed in. In this exercise I would keep the case open, confirm the key and session with the account owner and check activity after 09:05 UTC. An unrecognized session warrants escalation.
 
-- [Security Segmentation Details](https://michealbreedlove.com/proof.html)
-- [AI Cluster Architecture](https://michealbreedlove.com/ai-cluster.html)
-- [Portfolio](https://michealbreedlove.com)
-- [Lab Repository](https://github.com/MichealBreedlove/Lab)
+This is a synthetic five-minute sample. The script groups IPv4 failure records within the file supplied. It does not correlate identities, establish intent or deduplicate events across log sources.
+
+## Run the checks
+
+```bash
+python3 -m unittest discover -s tests -v
+bash scripts/secret_scan.sh .
+```
+
+- [Log analysis tests](tests/test_log_analysis.py) cover the example, an empty log, a higher threshold, unreadable input and severity handling in text and JSON.
+- [Scanner tests](tests/test_secret_scan.py) build temporary examples of all 11 credential patterns and check that reports omit the matching content.
+- [Secret Scan](.github/workflows/secret-scan.yml) checks eligible files in the repository checkout on pushes and pull requests. A match fails the job. Branch protection determines whether a failed check blocks a merge.
+
+## Other tools
+
+[Bash sanitizer](scripts/sanitize.sh) · [PowerShell sanitizer](scripts/sanitize.ps1) · [PowerShell scanner](scripts/secret_scan.ps1) · [Usage guide](docs/usage.md)
+
+[Portfolio](https://www.michealbreedlove.com/) · [Configuration backup case study](https://www.michealbreedlove.com/case-study-gitops-backups.html)

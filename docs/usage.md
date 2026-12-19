@@ -23,19 +23,21 @@ Scans files for 11 credential pattern types. Exits non-zero if any match is foun
 
 ### Patterns Detected
 
-| # | Pattern | Example Match |
-|---|---------|---------------|
-| 1 | AWS Access Key ID | `AKIAIOSFODNN7EXAMPLE` |
-| 2 | AWS Secret Access Key | `aws_secret_key = wJalrXUtnFEMI/K7MDENG/...` |
-| 3 | GitHub Personal Access Token | `ghp_16C7e42F292c6912E7710c838347Ae178B4a` |
-| 4 | OpenAI API Key | `sk-[48+ alphanumeric chars]` |
-| 5 | Generic API key/token | `api_key = "supersecretvalue123"` |
-| 6 | PEM Private Key | `-----BEGIN RSA PRIVATE KEY-----` |
-| 7 | Password assignment | `password = "MyDBPassword1!"` |
-| 8 | Database connection URI | `postgres://user:pass@db.internal/app` |
-| 9 | Slack webhook URL | `https://hooks.slack.com/services/T00000/B00000/...` |
-| 10 | Stripe secret key | `sk_live_51Abc123...` |
-| 11 | Bearer token | `Authorization: Bearer eyJhbGci...` |
+| # | Pattern | Indicator |
+|---|---------|-----------|
+| 1 | AWS Access Key ID | Recognized prefix and key ID length |
+| 2 | AWS Secret Access Key | Secret assignment with a 40-character value |
+| 3 | GitHub token | Recognized token prefix and length |
+| 4 | OpenAI API key | Key prefix and a long alphanumeric value |
+| 5 | Generic API key or token | Selected configuration names and long values |
+| 6 | PEM private key | Opening header |
+| 7 | Password assignment | Password or passwd field with an assigned value |
+| 8 | Database connection URI | Supported database scheme with embedded credentials |
+| 9 | Slack webhook | Slack service URL with three path components |
+| 10 | Stripe secret key | Test or live key prefix |
+| 11 | Bearer token | Bearer scheme and a long token |
+
+The [scanner regression test](../tests/test_secret_scan.py) builds nonfunctional examples at runtime. It checks the Bash scanner's findings and redaction for every rule.
 
 ### Usage (Bash)
 
@@ -87,19 +89,7 @@ Strips credential values from config files, replacing them with descriptive plac
 
 ### What Is Replaced
 
-All of the same patterns as the scanner, with structure-preserving replacements:
-
-```yaml
-# Before
-api_key: "abcdef1234567890abcdef1234"
-password: "MyAdminPass1!"
-database_url: "postgres://admin:secret@db.infra/app"
-
-# After
-api_key: "<API_KEY_REDACTED>"
-password: "<PASSWORD_REDACTED>"
-database_url: "postgres://<USER_REDACTED>:<PASS_REDACTED>@db.infra/app"
-```
+The sanitizers replace recognized sensitive fields in a configuration export. For example, an API key can become the placeholder `<API_KEY_REDACTED>`. Review the result before sharing. The scanner can still flag fields with placeholder values.
 
 ### Usage (Bash)
 
@@ -284,7 +274,7 @@ Parses auth and system logs to surface security events: brute force attempts, pr
 | `ROOT_LOGIN` | Direct root login attempts |
 | `ACCOUNT_LOCKOUT` | pam_faillock / pam_tally events |
 | `SESSION_OPENED` | Accepted logins (audit trail) |
-| `CRON_ANOMALY` | Unexpected cron additions |
+| `CRON_ANOMALY` | Cron activity and error records for review |
 
 ### Usage
 
@@ -292,8 +282,8 @@ Parses auth and system logs to surface security events: brute force attempts, pr
 # Auto-detect and analyze available auth logs
 ./scripts/log_analysis.sh
 
-# Analyze last 24 hours of auth.log
-./scripts/log_analysis.sh --source auth --since "24 hours ago"
+# Read recent journal entries on systems using systemd
+bash scripts/log_analysis.sh --source journal --since "24 hours ago"
 
 # Analyze a specific log file
 ./scripts/log_analysis.sh --file /var/log/auth.log.1
@@ -314,37 +304,13 @@ Parses auth and system logs to surface security events: brute force attempts, pr
 ./scripts/log_analysis.sh --help
 ```
 
-### Sample Output
+### Reproduce the SSH exercise
 
+```bash
+bash scripts/log_analysis.sh --file tests/fixtures/ssh-signins.log --verbose
 ```
-┌──────────────────────────────────────────────────┐
-│          Log Analyzer — security-toolkit          │
-└──────────────────────────────────────────────────┘
-  Timestamp:  2024-01-15T06:00:00Z
-  Source:     auth
-  Log file:   /var/log/auth.log
 
-─── Detection Summary ───────────────────────────────────────
-
-  AUTH_FAILURE              count: 847     severity: HIGH
-  BRUTE_FORCE               count: 3       severity: HIGH
-  INVALID_USER              count: 312     severity: MEDIUM
-  PRIVILEGE_ESCALATION      count: 4       severity: LOW
-  ROOT_LOGIN                count: 0       severity: NONE
-  ACCOUNT_LOCKOUT           count: 0       severity: NONE
-  SESSION_OPENED            count: 2       severity: INFO
-  CRON_ANOMALY              count: 0       severity: INFO
-
-─── Brute Force Sources (>= 5 failures) ──────────────
-
-    185.234.219.47   —  423 failures
-    91.108.4.33      —  198 failures
-    45.142.212.100   —  226 failures
-
-─── Status ──────────────────────────────────────────
-
-  HIGH SEVERITY events detected — review required.
-```
+Expect five failures from one address and one successful key-based login from another. The default failure threshold is inclusive. [See the case study](https://www.michealbreedlove.com/auth-log-review.html) for the decision and follow-up steps.
 
 ### Exit Codes
 
@@ -360,19 +326,11 @@ Parses auth and system logs to surface security events: brute force attempts, pr
 
 ### Secret Scan Gate (`.github/workflows/secret-scan.yml`)
 
-Runs automatically on every push and pull request. Blocks merges if credential patterns are found.
+The Bash scanner runs on pushes and pull requests. It checks the current checkout, skips configured exclusions and fails the job on a match. Merging depends on the branch's required checks.
 
-**To view results:**
-1. Open the failing GitHub Actions run.
-2. Download the `secret-scan-results` artifact for JSON details.
-3. Check the job log for the exact file and line number.
-
-**To suppress a false positive**, add an exclusion comment to the line:
-```bash
-# This is a test fixture key — not a real credential
-EXAMPLE_KEY="AKIAIOSFODNN7EXAMPLE"  # pragma: allowlist secret
-```
-> Note: pattern-level allowlisting is not implemented by default. For production use, integrate with [detect-secrets](https://github.com/Yelp/detect-secrets) for fine-grained baseline management.
+1. Open the GitHub Actions job and review the pattern, file and line number.
+2. Download `secret-scan-results` for the JSON report.
+3. Investigate potential credentials privately. Remove or rotate exposed credentials as appropriate. Keep documentation samples descriptive and generate synthetic test data at runtime. The script does not implement inline allowlists.
 
 ### Network Audit (``.github/workflows/network-audit.yml`)
 

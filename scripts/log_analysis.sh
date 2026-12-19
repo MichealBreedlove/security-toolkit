@@ -55,15 +55,13 @@ ${BOLD}OPTIONS${RESET}
 
 ${BOLD}DETECTION CATEGORIES${RESET}
   AUTH_FAILURE            SSH and PAM authentication failures
-  BRUTE_FORCE             Single IP exceeding --threshold auth failures
+  BRUTE_FORCE             Source IPv4 address at or above the failure threshold
   INVALID_USER            Login attempts with nonexistent usernames
   PRIVILEGE_ESCALATION    sudo usage, su attempts, setuid execution
   ROOT_LOGIN              Direct root login attempts (should be disabled)
-  UNUSUAL_CONNECTION      Connections from unexpected ports or protocols
   SESSION_OPENED          Privileged session opens (for audit trail)
   ACCOUNT_LOCKOUT         pam_faillock / pam_tally account lockouts
-  CRON_ANOMALY            Unexpected cron job additions or executions
-  KERNEL_SECURITY         Kernel audit events, seccomp violations
+  CRON_ANOMALY            Cron activity and error records for review
 
 ${BOLD}EXAMPLES${RESET}
   # Auto-detect and analyze all available auth logs
@@ -111,6 +109,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$OUTPUT_FORMAT" != "json" && "$OUTPUT_FORMAT" != "text" ]]; then
+  echo "Expected --format text or json" >&2
+  exit 2
+fi
+if [[ ! "$THRESHOLD_AUTH_FAIL" =~ ^[1-9][0-9]*$ || ! "$TOP_N" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Expected positive integers for --threshold and --top" >&2
+  exit 2
+fi
+
 # ─── Log source resolver ───────────────────────────────────────────────────────
 resolve_log_input() {
   local source="$1"
@@ -151,7 +158,7 @@ resolve_log_input() {
         echo -e "${RED}ERROR: --source file requires --file PATH${RESET}" >&2
         exit 2
       fi
-      if [[ ! -r "$LOG_FILE" ]]; then
+      if [[ ! -f "$LOG_FILE" || ! -r "$LOG_FILE" ]]; then
         echo -e "${RED}ERROR: Cannot read log file: $LOG_FILE${RESET}" >&2
         exit 2
       fi
@@ -167,22 +174,33 @@ resolve_log_input() {
 
 # ─── Pattern matching functions ────────────────────────────────────────────────
 
+# grep returns 1 when the input is readable but there are no matches.
+# Treat that as an empty result under pipefail. Preserve actual read errors.
+match_lines() {
+  local status=0
+  grep "$@" || status=$?
+  if (( status > 1 )); then
+    return "$status"
+  fi
+  return 0
+}
+
 # AUTH_FAILURE: failed password/pubkey attempts
 count_auth_failures() {
   local file="$1"
-  grep -iE "Failed password|Failed publickey|authentication failure|auth: error" "$file" 2>/dev/null | wc -l
+  match_lines -iE "Failed password|Failed publickey|authentication failure|auth: error" -- "$file" | wc -l
 }
 
 extract_auth_failures() {
   local file="$1"
-  grep -iE "Failed password|Failed publickey|authentication failure" "$file" 2>/dev/null | tail -n 100
+  match_lines -iE "Failed password|Failed publickey|authentication failure" -- "$file" | tail -n 100
 }
 
-# BRUTE_FORCE: IPs with failure count >= threshold
+# BRUTE_FORCE: Source IPv4 addresses at or above the failure threshold
 detect_brute_force() {
   local file="$1"
-  grep -iE "Failed (password|publickey) for" "$file" 2>/dev/null \
-    | grep -oE "from [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" \
+  match_lines -iE "Failed (password|publickey) for" -- "$file" \
+    | match_lines -oE "from [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" \
     | awk '{print $2}' \
     | sort | uniq -c | sort -rn \
     | awk -v thresh="$THRESHOLD_AUTH_FAIL" '$1 >= thresh {print $0}'
@@ -190,71 +208,71 @@ detect_brute_force() {
 
 top_failing_ips() {
   local file="$1"
-  grep -iE "Failed (password|publickey) for" "$file" 2>/dev/null \
-    | grep -oE "from [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" \
+  match_lines -iE "Failed (password|publickey) for" -- "$file" \
+    | match_lines -oE "from [0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}" \
     | awk '{print $2}' \
     | sort | uniq -c | sort -rn \
-    | head -n "$TOP_N"
+    | awk -v limit="$TOP_N" 'NR <= limit'
 }
 
 # INVALID_USER: attempts with unknown usernames
 count_invalid_users() {
   local file="$1"
-  grep -iE "Invalid user|Unknown user" "$file" 2>/dev/null | wc -l
+  match_lines -iE "Invalid user|Unknown user" -- "$file" | wc -l
 }
 
 extract_invalid_users() {
   local file="$1"
-  grep -iE "Invalid user|Unknown user" "$file" 2>/dev/null \
-    | grep -oE "(Invalid|Unknown) user \S+" \
+  match_lines -iE "Invalid user|Unknown user" -- "$file" \
+    | match_lines -oE "(Invalid|Unknown) user \S+" \
     | awk '{print $3}' \
     | sort | uniq -c | sort -rn \
-    | head -20
+    | awk 'NR <= 20'
 }
 
 # PRIVILEGE_ESCALATION: sudo/su usage
 count_privesc() {
   local file="$1"
-  grep -E "sudo:|sudo\[|: su:|pam_unix.*sudo|COMMAND=" "$file" 2>/dev/null | wc -l
+  match_lines -E "sudo:|sudo\[|: su:|pam_unix.*sudo|COMMAND=" -- "$file" | wc -l
 }
 
 extract_privesc() {
   local file="$1"
-  grep -E "sudo:|COMMAND=" "$file" 2>/dev/null | tail -50
+  match_lines -E "sudo:|COMMAND=" -- "$file" | tail -50
 }
 
 # ROOT_LOGIN: direct root auth attempts
 count_root_logins() {
   local file="$1"
-  grep -iE "(Accepted|Failed).* for root from|ROOT LOGIN" "$file" 2>/dev/null | wc -l
+  match_lines -iE "(Accepted|Failed).* for root from|ROOT LOGIN" -- "$file" | wc -l
 }
 
 extract_root_logins() {
   local file="$1"
-  grep -iE "(Accepted|Failed).* for root from|ROOT LOGIN" "$file" 2>/dev/null
+  match_lines -iE "(Accepted|Failed).* for root from|ROOT LOGIN" -- "$file"
 }
 
 # ACCOUNT_LOCKOUT: pam_faillock events
 count_lockouts() {
   local file="$1"
-  grep -iE "pam_faillock|pam_tally|account locked|too many failures" "$file" 2>/dev/null | wc -l
+  match_lines -iE "pam_faillock|pam_tally|account locked|too many failures" -- "$file" | wc -l
 }
 
 # SESSION events: opened privileged sessions
 count_sessions() {
   local file="$1"
-  grep -E "session opened for user root|Accepted (password|publickey) for" "$file" 2>/dev/null | wc -l
+  match_lines -E "session opened for user root|Accepted (password|publickey) for" -- "$file" | wc -l
 }
 
 extract_sessions() {
   local file="$1"
-  grep -E "Accepted (password|publickey) for" "$file" 2>/dev/null | tail -20
+  match_lines -E "Accepted (password|publickey) for" -- "$file" | tail -20
 }
 
 # CRON anomalies
 count_cron_anomalies() {
   local file="$1"
-  grep -iE "CRON.*CMD|cron.*error|crontab.*modified|unauthorized cron" "$file" 2>/dev/null | wc -l
+  match_lines -iE "CRON.*CMD|cron.*error|crontab.*modified|unauthorized cron" -- "$file" | wc -l
 }
 
 # ─── Severity classifier ───────────────────────────────────────────────────────
@@ -280,7 +298,7 @@ print_section() {
   local color="$GREEN"
   [[ "$severity" == "LOW" ]]    && color="$CYAN"
   [[ "$severity" == "MEDIUM" ]] && color="$YELLOW"
-  [[ "$severity" == "HIGH" ]]   && color="$RED" && HIGH_SEVERITY=$(( HIGH_SEVERITY + 1 ))
+  [[ "$severity" == "HIGH" ]]   && color="$RED"
 
   printf "  %-28s  count: %-6s  severity: %b%s%b\n" \
     "$title" "$count" "$color" "$severity" "$RESET"
@@ -328,7 +346,7 @@ fi
 # Collect counts
 AUTH_FAIL_COUNT=$(count_auth_failures "$INPUT_LOG")
 BRUTE_FORCE_IPS=$(detect_brute_force "$INPUT_LOG")
-BRUTE_COUNT=$(echo "$BRUTE_FORCE_IPS" | grep -c '[0-9]' || true)
+BRUTE_COUNT=$(awk 'NF { count++ } END { print count+0 }' <<< "$BRUTE_FORCE_IPS")
 INVALID_USER_COUNT=$(count_invalid_users "$INPUT_LOG")
 PRIVESC_COUNT=$(count_privesc "$INPUT_LOG")
 ROOT_LOGIN_COUNT=$(count_root_logins "$INPUT_LOG")
@@ -344,15 +362,24 @@ PRIVESC_SEV=$(severity_label "$PRIVESC_COUNT" 5)
 ROOT_SEV=$(severity_label "$ROOT_LOGIN_COUNT" 1)
 LOCKOUT_SEV=$(severity_label "$LOCKOUT_COUNT" 1)
 
+# Both report formats must return the same exit status.
+for severity in "$AUTH_SEV" "$BRUTE_SEV" "$INVALID_SEV" "$PRIVESC_SEV" "$ROOT_SEV" "$LOCKOUT_SEV"; do
+  if [[ "$severity" == "HIGH" ]]; then
+    HIGH_SEVERITY=$(( HIGH_SEVERITY + 1 ))
+  fi
+done
+
 if [[ "$OUTPUT_FORMAT" == "json" ]]; then
   # JSON output for pipeline ingestion
-  python3 - <<PYEOF
-import json, datetime
+  python3 - "$INPUT_LOG" "$SINCE" <<PYEOF
+import datetime
+import json
+import sys
 
 data = {
-    "timestamp": datetime.datetime.utcnow().isoformat() + "Z",
-    "log_source": "${INPUT_LOG}",
-    "since": "${SINCE}" or None,
+    "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+    "log_source": sys.argv[1],
+    "since": sys.argv[2] or None,
     "summary": {
         "auth_failures":    {"count": ${AUTH_FAIL_COUNT},    "severity": "${AUTH_SEV}"},
         "brute_force_ips":  {"count": ${BRUTE_COUNT},        "severity": "${BRUTE_SEV}"},

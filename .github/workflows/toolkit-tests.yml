@@ -1,0 +1,23 @@
+name: Toolkit regression tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Bash syntax
+        run: |
+          bash -n scripts/log_analysis.sh
+          bash -n scripts/secret_scan.sh
+      - name: Run synthetic log and scanner tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Show the synthetic SSH report
+        run: bash scripts/log_analysis.sh --file tests/fixtures/ssh-signins.log --verbose
