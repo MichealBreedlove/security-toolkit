@@ -4,6 +4,8 @@ A kitchen team member cannot open a report. A planner still has a license from a
 
 **Simulation only.** All records are fictional. No directory connection, Microsoft 365 tenant, admin privileges, credentials or PowerShell modules beyond those included with PowerShell are needed. The script changes local ticket state only. The before and after observations are prepared samples.
 
+[Read the three ticket histories](CASES.md) to see the evidence behind two closures and one escalation.
+
 ## Run the desk
 
 Open PowerShell 7.2 or later at the repository root.
