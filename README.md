@@ -1,8 +1,23 @@
 # Security Toolkit
 
-I use this project to practice Linux log review and check configuration exports for credential patterns. The examples below run from the repository root with Bash 5, GNU command-line tools and Python 3 on Linux.
+I use synthetic support tickets and sign-in records to practice Windows and Linux troubleshooting. I also check configuration exports for credential patterns. Run the examples from the repository root.
+
+## Triage a recurring account lockout with PowerShell
+
+[Read the Active Directory simulation](examples/ad-lockout/README.md) · [See the handoff](examples/ad-lockout/handoff.md) · [Inspect the script](scripts/Get-AccountTriage.ps1)
+
+A fictional user signs in on a laptop after an unlock. Six minutes later a different computer appears in another lockout. A PowerShell script filters eight records down to six relevant events, checks the account snapshot and prepares the handoff for identity support.
+
+```powershell
+pwsh -NoProfile -File ./scripts/Get-AccountTriage.ps1
+pwsh -NoProfile -File ./tests/Test-AccountTriage.ps1
+```
+
+PowerShell 7.2 or newer is sufficient. The simulation runs offline without an Active Directory connection or administrative permissions.
 
 ## Review six synthetic SSH records
+
+Use Bash 5, GNU command-line tools and Python 3 on Linux.
 
 [Open the exercise](https://www.michealbreedlove.com/auth-log-review.html) · [Read the six log lines](tests/fixtures/ssh-signins.log) · [Inspect the analyzer](scripts/log_analysis.sh)
 
@@ -22,7 +37,7 @@ The successful login uses the same account from a different address. The failure
 
 This is a synthetic five-minute sample. The script groups IPv4 failure records within the file supplied. It does not correlate identities, establish intent or deduplicate events across log sources.
 
-## Run the checks
+## Run the Linux checks
 
 ```bash
 python3 -m unittest discover -s tests -v
